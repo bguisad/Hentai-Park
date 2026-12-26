@@ -24,7 +24,7 @@ import {SourcePackages} from './source-packages.js';
 import {registerSourceManagementRoutes} from './source-management.js';
 import {registerDataRoutes,markContentRead,subscriptionUnread} from './data-service.js';
 import {dirname,join} from 'node:path';
-import {HostError} from '@hentai-park/source-host';
+import {HostError, browserProgress, type BrowserStage} from '@hentai-park/source-host';
 import {isSourceKey,toPluginError} from '@hentai-park/source-contract';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createHash, randomUUID } from 'node:crypto';
@@ -322,6 +322,42 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
     });
     app.get('/health', async (request,reply) => {db.db.prepare('SELECT 1').get();const worker=options.workerStatus?.()??'unknown';const ok=worker==='ready';if(!ok)reply.code(503);return {ok,requestId:request.id,database:'ready',worker};});
     app.register(async (router) => {
+        // Progress is ephemeral, scoped to this authenticated session and request.
+        // The browser only receives a stage enum, never the verification target.
+        const steps = new Map<string, Map<string, BrowserStage>>();
+        router.addHook('preHandler', (request, reply, done) => {
+            const id = request.headers['x-request-id'];
+            if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id) ||
+                !/^\/api\/v1\/(works|search|rankings|albums|sources)(\/|$)/.test(request.routeOptions.url ?? '')) return done();
+            const owner = sessions.id(request);
+            let active = true;
+            const clear = () => {
+                active = false;
+                const map = steps.get(owner);
+                map?.delete(id);
+                if (!map?.size) steps.delete(owner);
+            };
+            reply.raw.once('close', clear);
+            reply.raw.once('finish', clear);
+            browserProgress.run(stage => {
+                if (!active) return;
+                const map = steps.get(owner) ?? new Map<string, BrowserStage>();
+                map.set(id, stage);
+                steps.set(owner, map);
+            }, done);
+        });
+        router.get('/browser-progress', async (request, reply) => {
+            reply.header('Cache-Control', 'no-store');
+            const ids = request.headers['x-park-reads'];
+            const map = steps.get(sessions.id(request));
+            if (map && typeof ids === 'string') {
+                for (const id of ids.split(',', 128)) {
+                    const stage = map.get(id);
+                    if (stage) return {id, stage};
+                }
+            }
+            return {};
+        });
         if(catalog)registerAuthorPlaylists(router,db.db,catalog,signal,readSetting,()=>{const prefs=blockPreferences();return row=>isWorkBlocked(row,prefs);});
         registerTranslationRoutes(router,db.db,signal);registerReverseHistoryRoutes(router,{db:db.db,incognito:()=>readSetting('incognito')===true,signal});
         registerDataRoutes(router,{daemon,signal,db:db.db,downloadDir:options.downloadDir??join(dataDirectory,'downloads')});

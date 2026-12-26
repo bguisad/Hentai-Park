@@ -116,8 +116,23 @@ public static class WorkDetailAndReadersViews
                     var coverImg = new Image { Stretch = Stretch.Uniform };
                     coverBox.Children.Add(phIcon);
                     coverBox.Children.Add(coverImg);
-                    if (!string.IsNullOrEmpty(detail.Item.Cover))
-                        WorkCardBuilder.BindCover(srcRec?.Manifest,detail.Item.Cover,coverImg,phIcon,detail.Item.CoverBlurred);
+                    var previewCover = initialWork.Cover;
+                    var detailCover = detail.Item.Cover;
+                    var blurred = initialWork.CoverBlurred || detail.Item.CoverBlurred;
+                    if (!string.IsNullOrEmpty(previewCover) && !string.IsNullOrEmpty(detailCover) && previewCover != detailCover)
+                    {
+                        PrivatePreview.Bind(coverImg, async (_, ct) =>
+                        {
+                            var images = AppHost.Instance.Images;
+                            try { return await images.FetchImageBytesAsync(srcRec?.Manifest, previewCover, ct: ct); }
+                            catch (Exception) when (!ct.IsCancellationRequested)
+                            {
+                                return await images.FetchImageBytesAsync(srcRec?.Manifest, detailCover, ct: ct);
+                            }
+                        }, blurred, phIcon);
+                    }
+                    else if ((string.IsNullOrEmpty(previewCover) ? detailCover : previewCover) is { Length: > 0 } cover)
+                        WorkCardBuilder.BindCover(srcRec?.Manifest, cover, coverImg, phIcon, blurred);
                     heroGrid.Children.Add(coverBox);
 
                     var rightCol = new StackPanel { Spacing = 14 };

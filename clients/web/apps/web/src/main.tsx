@@ -441,6 +441,18 @@ function WebOnboarding({ initial, session, onComplete }: { initial: Record<strin
   );
 }
 
+function BrowserProgress() {
+  const [stage, setStage] = useState('');
+  useEffect(() => {
+    const update = (event: Event) => setStage((event as CustomEvent).detail ?? '');
+    window.addEventListener('hp:browser-progress', update);
+    return () => window.removeEventListener('hp:browser-progress', update);
+  }, []);
+  const label = stage === 'challenge' ? t('正在自动处理人机验证')
+    : stage === 'confirmation' ? t('正在处理站点确认') : stage === 'resuming' ? t('正在重新请求内容') : '';
+  return label ? <div className="browser-progress chip" role="status">{label}</div> : null;
+}
+
 function App({ mode: _mode }: { mode: Session['mode'] }) {
   const language = useLanguage();
   const preferences = usePreferences();
@@ -993,6 +1005,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                     <DesktopBack location={location} navigate={navigate} />
                     <RouterSwitch location={location} navigate={navigate} incognito={shared.incognito} />
                     <DesktopScrollTop location={location} />
+                    <BrowserProgress />
                   </div>
                 </main>
               </div>

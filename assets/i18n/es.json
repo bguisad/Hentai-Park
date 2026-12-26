@@ -1,4 +1,8 @@
 {
+  "正在通过内置浏览器加载": "Cargando en el navegador integrado",
+  "正在自动处理人机验证": "Verificación automática en curso",
+  "正在处理站点确认": "Completando la confirmación del sitio",
+  "正在重新请求内容": "Volviendo a solicitar el contenido",
   "备用 DNS": "DNS alternativo",
   "原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。": "Si una solicitud nativa no puede resolver un dominio de un sitio o de contenido multimedia, envía el dominio a Google por HTTPS.",
   "替换并重置": "Reemplazar y restablecer",

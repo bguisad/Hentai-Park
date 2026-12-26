@@ -720,9 +720,11 @@ impl Catalog {
             if let Some(panel) = panel.upgrade() {
                 panel.popdown();
             }
+            // Stage a copy so cancelling a forward jump keeps the live cursor.
+            let start = c.next.get().filter(|&n| n < target).unwrap_or(0);
             c.jump.set(Some(target));
-            *c.jump_cursors.borrow_mut() = vec![Value::Null];
-            c.load(0);
+            *c.jump_cursors.borrow_mut() = c.cursors.borrow()[..=start].to_vec();
+            c.load(start);
         });
         number.update_property(&[gtk::accessible::Property::Label(&self.shell.tr("页码"))]);
         go.set_sensitive(false);
@@ -1536,6 +1538,12 @@ fn load_detail(shell: Rc<Shell>, page: Page, DetailSite(manifest): DetailSite, m
             if item["mediaKind"].is_null() {
                 item["mediaKind"] = manifest["type"].clone();
             }
+            if string(&item, "cover").is_empty() {
+                item["cover"] = preview["cover"].clone();
+            }
+            if preview["coverBlurred"] == true {
+                item["coverBlurred"] = json!(true);
+            }
             item["contentDomain"] = manifest["category"].clone();
             prepare_detail(shell, page, manifest, item, false);
         },
@@ -1638,6 +1646,9 @@ fn render_detail(
     let (width, height) = card_dimensions(&m, std::slice::from_ref(item.as_ref()));
     if has_cover {
         let picture = gtk::Picture::new();
+        if item["coverBlurred"] == true {
+            picture.add_css_class("park-source-blurred");
+        }
         picture.set_content_fit(gtk::ContentFit::Contain);
         let frame = gtk::Overlay::new();
         frame.set_size_request(width, height);

@@ -838,8 +838,10 @@ public static class DiscoverAndSearchViews
             activeJump = target;
             ParkKit.SetTonalButtonLabel(jump, L.Tr(target.HasValue ? "取消" : "跳转指定页"));
             var identity = Identity();
-            var requestedPage = retryPage?.Page ?? (append ? currentPage + 1 : 1);
-            var requestedCursor = retryPage?.Cursor ?? (append ? currentCursor : null);
+            var continueJump = target > currentPage && currentPage > 0 && displayed == identity &&
+                hasNextPage && nextPageError == null && !retryPage.HasValue && !retryFirst;
+            var requestedPage = retryPage?.Page ?? (append || continueJump ? currentPage + 1 : 1);
+            var requestedCursor = retryPage?.Cursor ?? (append || continueJump ? currentCursor : null);
             nextPageError = null;
             nextVerification = null;
             var keep = !append && displayed == Identity() && cachedItems.Count > 0;
@@ -899,6 +901,7 @@ public static class DiscoverAndSearchViews
                     verifyPreset = false;
                 }
                 var crossed = new HashSet<string>(StringComparer.Ordinal);
+                if (continueJump) crossed.UnionWith(cursors);
                 if (target.HasValue && !string.IsNullOrEmpty(requestedCursor)) crossed.Add(requestedCursor);
                 WorkPage page;
                 while (true)

@@ -1,4 +1,7 @@
 {
+  "正在重新请求内容": "Retrying content request",
+  "正在自动处理人机验证": "Verifying automatically",
+  "正在处理站点确认": "Completing site confirmation",
   "每行 {count} 个": "{count} per row",
   "每行预览数": "Previews per row",
   "寻找图片出处": "Find the image source",

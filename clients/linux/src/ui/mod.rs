@@ -843,6 +843,15 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
 
     overlay.set_child(Some(&layout));
 
+    let browser_step = gtk::Label::new(None);
+    browser_step.set_halign(gtk::Align::Center);
+    browser_step.set_valign(gtk::Align::End);
+    browser_step.set_margin_bottom(80);
+    browser_step.set_can_target(false);
+    browser_step.add_css_class("card");
+    browser_step.set_visible(false);
+    overlay.add_overlay(&browser_step);
+
     // Keep the window usable while preventing an unfocused desktop window
     // from exposing titles and covers in screen previews. This is an explicit
     // Linux privacy control because GTK has no portable capture exclusion API.
@@ -974,6 +983,11 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
             let Some(window) = weak_window.upgrade() else {
                 return glib::ControlFlow::Break;
             };
+            let stage = app.browser.progress();
+            if let Some(message) = stage {
+                browser_step.set_label(&app.tr(message));
+            }
+            browser_step.set_visible(stage.is_some());
             let delay = app.pref_i64("appLockAfter").unwrap_or(0);
             if !locked.get()
                 && !window.is_active()

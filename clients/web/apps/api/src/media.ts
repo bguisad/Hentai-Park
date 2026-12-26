@@ -2,7 +2,7 @@ import { ImageRequests } from './image-requests.js';
 import type { MediaAttachment } from './album-resource.js';
 import { createHash, randomBytes } from 'node:crypto';
 import dns from 'node:dns/promises';
-import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { join } from 'node:path';
 import {
@@ -155,13 +155,22 @@ export class MediaProxy {
     const hash = createHash('sha256').update(cacheKey).digest('hex');
     const file = join(this.diskCacheDir, `${hash}.img`);
     try {
-      const raw = await readFile(file);
-      if (raw.length < 2) return undefined;
-      const mime = CODE_TO_MIME[raw[0]!];
-      if (!mime) return undefined;
-      const bytes = raw.subarray(1);
-      const etag = `"${hash.slice(0, 24)}"`;
-      return { bytes, mime, etag };
+      const handle = process.platform === 'win32'
+        ? await open(file, 'r+').catch(() => open(file, 'r'))
+        : await open(file, 'r');
+      try {
+        const raw = await handle.readFile();
+        if (raw.length < 2) return undefined;
+        const mime = CODE_TO_MIME[raw[0]!];
+        if (!mime) return undefined;
+        // Pruning orders by mtime. Touch only the file we actually read.
+        const now = new Date();
+        const info = await handle.stat();
+        if (now.getTime() - info.mtimeMs >= 3600000) await handle.utimes(now, now).catch(() => {});
+        return { bytes: raw.subarray(1), mime, etag: `"${hash.slice(0, 24)}"` };
+      } finally {
+        await handle.close();
+      }
     } catch {
       return undefined;
     }

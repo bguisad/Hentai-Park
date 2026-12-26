@@ -678,7 +678,8 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     }
     var jumpTarget by pages.jumpTarget
     var totalPages by pages.totalPages
-    var choosingPage by remember { mutableStateOf(false) }
+    var choosingPage by remember(pages) { mutableStateOf(false) }
+    var selectedPage by remember(pages) { mutableIntStateOf(1) }
     val feedScope = rememberCoroutineScope()
     fun restartFeed(target: Int = 1) = pages.restart(target)
     val article = site.optString("type") == "article"
@@ -928,6 +929,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     val siteName = site.optString("name", source)
     val canSearch = browseTools && (capabilities.optBoolean("search") || capabilities.optBoolean("metadataSearch"))
     val ordinaryResults = !inDirectory && (feedPage || method == BrowseMethod.SEARCH && !metadata && !short)
+    val pagedResults = ordinaryResults || searchLink != null || postTarget != null || ranking
     val switchLayout = ordinaryResults && !article
     if (sitePage || feedPage || postTarget != null) {
         DetailBarActions(title = siteName.takeIf { sitePage }) {
@@ -959,7 +961,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                     translate = { showTranslation = true },
                     refresh = { restartFeed() }, toggleLayout = { listMode = !listMode },
                     toggleBlocked = { showBlocked = !showBlocked }, togglePreviews = { hidePreviews = !hidePreviews },
-                    choosePage = { choosingPage = true }, scrollUp = { feedScope.launch { list.animateScrollToItem(0) } })
+                    choosePage = { selectedPage = delivered?.first ?: 1; choosingPage = true }, scrollUp = { feedScope.launch { list.animateScrollToItem(0) } })
             }
         }
     }
@@ -1187,15 +1189,6 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
             SearchVisibilityOptions(prefs, showBlocked, false, { showBlocked = it })
         }
     }
-    if (choosingPage) {
-        var value by remember { mutableStateOf(page.toString()) }
-        val number = value.toIntOrNull()?.takeIf { it > 0 && it <= (totalPages ?: Int.MAX_VALUE) }
-        AlertDialog(onDismissRequest = { choosingPage = false }, title = { Text(prefs.tr("跳转指定页")) },
-            text = { OutlinedTextField(value, { value = it }, label = { Text(prefs.tr("页码")) }, singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)) },
-            confirmButton = { TextButton(enabled = number != null, onClick = { number?.let(::restartFeed); choosingPage = false }) { Text(prefs.tr("跳转")) } },
-            dismissButton = { TextButton(onClick = { choosingPage = false }) { Text(prefs.tr("取消")) } })
-    }
     var historyRevision by remember { mutableIntStateOf(0) }
     val progress = rememberWorkCardProgress(store, prefs, historyRevision + workUndoRevision(), source, view)
     workMenu?.let { selected ->
@@ -1223,6 +1216,24 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     ) else 1
     val tileWidth = (configuration.screenWidthDp.dp - ParkGap.page * 2 - ParkGap.s * (columns - 1)) / columns
     val headerCount = (if (authorGrid) 1 else 0) + (if (chartHeader != null) 1 else 0)
+    if (choosingPage) {
+        var value by remember { mutableStateOf(selectedPage.toString()) }
+        val number = value.toIntOrNull()?.takeIf { it > 0 && it <= (totalPages ?: Int.MAX_VALUE) }
+        AlertDialog(onDismissRequest = { choosingPage = false }, title = { Text(prefs.tr("跳转指定页")) },
+            text = { OutlinedTextField(value, { value = it }, label = { Text(prefs.tr("页码")) }, singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)) },
+            confirmButton = {
+                TextButton(enabled = !busy && number != null, onClick = {
+                    val target = number ?: return@TextButton
+                    val index = view.indexOfFirst { pages.pageOf(it) == target }
+                    if (index >= 0) {
+                        list.requestScrollToItem(if (index == 0) 0 else headerCount + index / columns)
+                    } else restartFeed(target)
+                    choosingPage = false
+                }) { Text(prefs.tr("跳转")) }
+            },
+            dismissButton = { TextButton(onClick = { choosingPage = false }) { Text(prefs.tr("取消")) } })
+    }
     PreserveWorkAnchor(list, columns, view.size, headerCount, pages.anchor)
     PullToRefreshBox(
         isRefreshing = busy && jumpTarget == 1 && (chartHeader == null || view.isNotEmpty()),
@@ -1238,7 +1249,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = if (pagedResults) 80.dp else 16.dp),
         ) {
             if (linkHeader != null) item(key = "link-header") { linkHeader() }
             if (chartHeader != null) item(key = "chart-header") {
@@ -1311,7 +1322,15 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                 val keyword=item.optString("keyword").ifBlank{item.optString("title")}
                 val searchRank=ranking && (boardKind!="work" || spec.optString("feed").isBlank())
                 val allowed=(!ranking || boardKind!="seller") && (if(searchRank)keyword.isNotBlank() else key.isNotEmpty() && (postTarget!=null || metadata || short || capabilities.optBoolean("detail")))
-                val open={if(searchRank){if(openChartSearch!=null)openChartSearch(keyword) else rankingQuery=keyword} else select(JSONObject(item.toString()).put("id",key))}
+                val origin = rememberCoverOrigin(source, item, key)
+                val open: () -> Unit = {
+                    if (searchRank) {
+                        if (openChartSearch != null) openChartSearch(keyword) else rankingQuery = keyword
+                    } else {
+                        origin.capture()
+                        select(if (key == item.optString("id")) item else JSONObject(item.toString()).put("id", key))
+                    }
+                }
                 if(site.optString("type")=="article" && !ranking) {
                     Column(
                         modifier = Modifier.fillMaxWidth().combinedClickable(
@@ -1329,7 +1348,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                             val shape = RoundedCornerShape(ParkRadii.small)
                             OnlinePicture(
                                 images, url, item.optString("title"), prefs, cover = true,
-                                sourceBlurred = item.optBoolean("coverBlurred"),
+                                sourceBlurred = item.optBoolean("coverBlurred"), origin = origin,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
@@ -1353,7 +1372,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                         else -> null
                     }
                     val onSearch: (() -> Unit)? = if (boardKind != "seller" && !opensWork && allowed) open else null
-                    RankingResultRow(item, site, prefs, images, rowCategory, itemKind, currentTranslation, onDetail, onSearch)
+                    RankingResultRow(item, site, prefs, images, rowCategory, itemKind, currentTranslation, onDetail, onSearch, origin)
                 } else {
                     val synopsis = remember(item, prefs.copy, kind, category) {
                         workListMetadata(item, kind, category, prefs)
@@ -1375,7 +1394,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(coverBorderStroke(MaterialTheme.colorScheme), RoundedCornerShape(8.dp))
                             OnlinePicture(images, url, item.optString("title"), prefs, cover = true,
-                                sourceBlurred = item.optBoolean("coverBlurred"), modifier = thumbModifier)
+                                sourceBlurred = item.optBoolean("coverBlurred"), origin = origin, modifier = thumbModifier)
                         }
                     },
                     modifier=Modifier.combinedClickable(enabled=allowed, onClick=open, onLongClick={ workMenu=item }))
@@ -1425,6 +1444,10 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                 }
             }
         }
-        WorkScrollToTop(list, prefs, columns, view.size, headerCount)
+        if (pagedResults) {
+            WorkScrollToTop(list, prefs, columns, view.size, headerCount,
+                pageAt = { pages.pageOf(view[it]) },
+                choosePage = { selectedPage = it; choosingPage = true })
+        } else WorkScrollToTop(list, prefs, columns, view.size, headerCount)
     }
 }

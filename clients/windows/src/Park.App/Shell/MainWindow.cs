@@ -99,6 +99,22 @@ public sealed class MainWindow : Window
     private Border _toastHost = null!;
     private InfoBar? _activeToast;
     private InfoBar? _browserNotice;
+    private InfoBar? _browserProgress;
+    private readonly Dictionary<Guid, string> _browserSteps = new();
+
+    private void OnBrowserProgress(Guid request, string? stage)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_browserProgress is not { } bar || !OpenWindows.Contains(this)) return;
+            if (stage == null) _browserSteps.Remove(request);
+            else _browserSteps[request] = stage;
+            var current = stage ?? _browserSteps.Values.FirstOrDefault();
+            bar.IsOpen = current != null;
+            if (current != null) bar.Message = L.Tr(current);
+        });
+    }
+
     private bool _browserNoticeDismissed;
     private DispatcherTimer? _toastTimer;
     private Grid _onboardingOverlay = null!;
@@ -198,6 +214,7 @@ public sealed class MainWindow : Window
         BuildShellLayout();
         ApplySecurityAndTheme();
         OpenWindows.Add(this);
+        Park.Engine.Runtime.BrowserProgress.Changed += OnBrowserProgress;
 
         AppSettings.Instance.Changed += OnSettingsChanged;
         L.LocaleChanged += RefreshShellLocale;
@@ -218,6 +235,7 @@ public sealed class MainWindow : Window
             _tray = null;
             _toastTimer?.Stop();
             ClearShareRequest();
+            Park.Engine.Runtime.BrowserProgress.Changed -= OnBrowserProgress;
             OpenWindows.Remove(this);
             VoiceBar.Stop();
             AppSettings.Instance.Changed -= OnSettingsChanged;
@@ -414,6 +432,16 @@ public sealed class MainWindow : Window
         };
         Grid.SetRow(_toastHost, 1);
         _rootGrid.Children.Add(_toastHost);
+        _browserProgress = new InfoBar
+        {
+            IsClosable = false, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(24, 0, 24, 84),
+            MaxWidth = 520,
+        };
+        Grid.SetRow(_browserProgress, 1);
+        _rootGrid.Children.Add(_browserProgress);
 
         // 站点全部无法加载的原因占窗口底部一行，不遮挡页面上的重试按钮。
         _browserNotice = new InfoBar
@@ -1344,6 +1372,7 @@ public sealed class MainWindow : Window
         foreach (var child in _rootGrid.Children.Take(2))
             child.Visibility = IsGated ? Visibility.Collapsed : Visibility.Visible;
         if (_toastHost is not null && IsGated) _toastHost.Visibility = Visibility.Collapsed;
+        if (_browserProgress is not null) _browserProgress.Visibility = IsGated ? Visibility.Collapsed : Visibility.Visible;
         if (_browserNotice is not null) _browserNotice.Visibility = IsGated ? Visibility.Collapsed : Visibility.Visible;
         if (_compactPlayer is not null) _compactPlayer.Visibility = IsGated ? Visibility.Collapsed : Visibility.Visible;
     }

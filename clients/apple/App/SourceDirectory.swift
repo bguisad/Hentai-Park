@@ -1026,6 +1026,7 @@ private struct FirstSiteWork: PreferenceKey {
     let local: SiteResultFilters
     let page: Int
     let cursor: String?
+    let visited: Set<String>
     let next: Bool
     let paused: Bool
     let emptyPages: Int
@@ -1045,6 +1046,7 @@ private struct FirstSiteWork: PreferenceKey {
   @StateObject private var randomPrompt = SitePrompt()
   @State private var page = 1
   @State private var cursor: String?
+  @State private var visitedCursors = Set<String>()
   @State private var next = false
   @State private var emptyPages = 0
   @State private var paused = false
@@ -1178,7 +1180,7 @@ private struct FirstSiteWork: PreferenceKey {
   private func captureDirectoryOrigin() {
     guard directoryStage == .closed, !loading, problem == nil, let feed, let values = filters[scope] else { return }
     directoryOrigin = DirectoryOrigin(feed: feed, works: works, statuses: statuses, values: values,
-      limits: limits[scope] ?? [:], dates: dateRanges[scope], local: localFilters, page: page, cursor: cursor,
+      limits: limits[scope] ?? [:], dates: dateRanges[scope], local: localFilters, page: page, cursor: cursor, visited: visitedCursors,
       next: next, paused: paused, emptyPages: emptyPages, anchor: firstWorkID, revealBlocked: revealBlocked)
   }
 
@@ -1198,6 +1200,7 @@ private struct FirstSiteWork: PreferenceKey {
     statuses = previous.statuses
     page = previous.page
     cursor = previous.cursor
+    visitedCursors = previous.visited
     next = previous.next
     paused = previous.paused
     emptyPages = previous.emptyPages
@@ -1704,9 +1707,10 @@ private struct FirstSiteWork: PreferenceKey {
         }
         // Stage pagination locally. Cancellation must leave the last successful cursor usable.
         let target = jumpTarget
-        var requestedPage = target == nil ? page : 1
-        var requestedCursor = target == nil ? cursor : nil
-        var jumpCursors = Set<String>()
+        let forward = next && !replacingResults && (target ?? 0) > page && delivered == attempt - 1
+        var requestedPage = target == nil ? page : (forward ? page + 1 : 1)
+        var requestedCursor = target == nil || forward ? cursor : nil
+        var jumpCursors = target == nil || forward ? visitedCursors : Set<String>()
         var result: SiteWorkPage
         while true {
           result = try await prompt.perform { ticket in
@@ -1718,13 +1722,13 @@ private struct FirstSiteWork: PreferenceKey {
           }
           try Task.checkCancellation()
           guard self.attempt == attempt, scope == requestedScope else { return }
-          guard let target, result.hasNext else { break }
+          guard result.hasNext else { break }
           if let token = result.cursor, !token.isEmpty, !jumpCursors.insert(token).inserted {
             problem = "分页链接重复，请重试重新加载。"
             loading = false
             return
           }
-          guard requestedPage < target else { break }
+          guard let target, requestedPage < target else { break }
           requestedCursor = result.cursor
           requestedPage += 1
         }
@@ -1755,6 +1759,7 @@ private struct FirstSiteWork: PreferenceKey {
         }
         replacingResults = false
         cursor = result.cursor
+        visitedCursors = jumpCursors
         next = result.hasNext
         if next && emptyPages >= 4 { paused = true }
         delivered = attempt
@@ -1932,6 +1937,7 @@ private struct FirstSiteWork: PreferenceKey {
   private func requestFirstPage() {
     jumpTarget = nil
     preparingFilters = false
+    visitedCursors.removeAll()
     cursor = nil
     next = false
     emptyPages = 0
@@ -2340,6 +2346,7 @@ private enum DetailDestination: Hashable, Identifiable {
   }
 
   @ViewBuilder private func detailHeader(_ detail: SiteWork, width: CGFloat) -> some View {
+    let obscure = blurCovers || detail.coverBlurred == true || preview?.coverBlurred == true
     let isLandscape = (detail.coverAspect ?? preview?.coverAspect).map { $0 > 1.0 }
       ?? (cover.map { Double($0.width) > Double($0.height) } ?? (site.mediaType == "video"))
     if isLandscape || detailTextSize.isAccessibilityCategory || width < 300 {
@@ -2348,7 +2355,7 @@ private enum DetailDestination: Hashable, Identifiable {
           .resizable()
           .scaledToFit()
           .frame(maxHeight: 300)
-          .blur(radius: blurCovers ? 18 : 0)
+          .blur(radius: obscure ? 18 : 0)
           .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
           .frame(maxWidth: .infinity)
       } else if imageFailed {
@@ -2362,7 +2369,7 @@ private enum DetailDestination: Hashable, Identifiable {
             .resizable()
             .scaledToFit()
             .frame(width: min(184, width * 0.30))
-            .blur(radius: blurCovers ? 18 : 0)
+            .blur(radius: obscure ? 18 : 0)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else if imageFailed {
           Button(tr("重试")) { imageAttempt += 1 }.buttonStyle(ParkGlassPillButtonStyle())
@@ -2624,14 +2631,19 @@ private enum DetailDestination: Hashable, Identifiable {
         }
         .loadTagLabels(tagLabels, session: session, source: site.key, locale: locale)
         .task(id: imageAttempt) {
-          guard let url = detail.cover ?? preview?.cover, !url.isEmpty else { return }
+          let urls = [preview?.cover, detail.cover].compactMap { $0 }.filter { !$0.isEmpty }
           imageFailed = false
-          do {
-            let asset = try await session.siteImage(library, site: site.key, address: url)
-            let pixels = try await decodedPage(asset, maxSize: 1200)
-            try Task.checkCancellation()
-            cover = pixels
-          } catch { if !Task.isCancelled { imageFailed = true } }
+          for (index, url) in urls.enumerated() {
+            if index > 0 && url == urls.first { continue }
+            do {
+              let asset = try await session.siteImage(library, site: site.key, address: url)
+              let pixels = try await decodedPage(asset, maxSize: 1200)
+              try Task.checkCancellation()
+              cover = pixels
+              return
+            } catch { if Task.isCancelled { return } }
+          }
+          imageFailed = !urls.isEmpty
         }
       } else if let problem {
         VStack(spacing: 12) {

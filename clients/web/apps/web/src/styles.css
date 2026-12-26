@@ -998,3 +998,14 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
 .reverse-heading h4 { font-size: .9rem; }
 .reverse-tools details[open], .reverse-results { width: 100%; min-width: 0; }
 .reverse-search > .primary-link { min-height: 44px; justify-content: center; }
+
+.browser-progress.chip {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(6rem + env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 90vw;
+  z-index: 20;
+  pointer-events: none;
+}

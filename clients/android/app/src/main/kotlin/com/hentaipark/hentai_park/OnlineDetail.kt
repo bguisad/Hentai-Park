@@ -224,9 +224,8 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
                     json.optString("singleChapterId") == chapter
                 if (found) withContext(Dispatchers.IO) { store.readSubscriptionEvent(subscriptionRead.key) }
             }
-            if (!prefs.hasBlockRules && !json.optBoolean("coverBlurred") &&
-                json.optString("cover").ifBlank { preview?.optString("cover") } == coverOrigin?.key?.url) {
-                coverOrigin?.awaitArrival()
+            if (coverOrigin != null && !prefs.hasBlockRules && !json.optBoolean("coverBlurred")) {
+                coverOrigin.awaitArrival()
             }
             state.related = DetailPageState()
             state.detail=json

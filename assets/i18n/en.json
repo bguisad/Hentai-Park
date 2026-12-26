@@ -1,4 +1,8 @@
 {
+  "正在通过内置浏览器加载": "Loading in the built-in browser",
+  "正在自动处理人机验证": "Verifying automatically",
+  "正在处理站点确认": "Completing site confirmation",
+  "正在重新请求内容": "Retrying content request",
   "备用 DNS": "Fallback DNS",
   "原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。": "If a native request fails to resolve a site or media domain, send the domain to Google over HTTPS.",
   "替换并重置": "Replace and reset",

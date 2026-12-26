@@ -276,6 +276,23 @@ struct ParkApp: App {
     }
 }
 
+@MainActor private struct BrowserProgressBanner: View {
+    @ObservedObject private var progress = SiteBrowserProgress.shared
+    let tr: (String) -> String
+
+    var body: some View {
+        if let label = progress.label {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(tr(label)).font(.callout)
+            }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 80).allowsHitTesting(false)
+        }
+    }
+}
+
 @MainActor private struct ProtectedWindow: View {
     @ObservedObject var access: LibraryAccess
     @EnvironmentObject private var downloads: DownloadQueue
@@ -319,6 +336,7 @@ struct ParkApp: App {
                     let hide = (inactive && (settings.secureScreen == true || settings.appLock == true))
                         || (captured && (settings.secureScreen == true || settings.appLock == true))
                     LibraryWindow(access: access, group: $group, destination: $destination)
+                        .overlay(alignment: .bottom) { BrowserProgressBanner(tr: access.tr) }
                         .environment(\.blurCovers, settings.blurCovers == true)
                         .environment(\.autoTranslateContent, settings.autoTranslateContent == true)
                         .environment(\.dataSavingMode, settings.savingMode)
